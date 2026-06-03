@@ -1,0 +1,14 @@
+{
+  "name": "email-unified",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Unified multi-account email MCP connector",
+  "main": "index.js",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.4",
+    "imap": "^0.8.19",
+    "mailparser": "^3.7.1",
+    "nodemailer": "^6.9.15",
+    "poplib": "^0.1.7"
+  }
+}

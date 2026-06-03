@@ -1,0 +1,11 @@
+[
+  {
+    "id": "admin-001",
+    "username": "admin",
+    "password": "（首次启动自动生成，请通过 /api/login 接口验证）",
+    "role": "admin",
+    "displayName": "Admin",
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "enabled": true
+  }
+]

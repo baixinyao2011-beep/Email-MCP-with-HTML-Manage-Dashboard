@@ -1,0 +1,34 @@
+# ── 敏感数据（绝不上传）────────────────────────────────
+# 邮箱账号与密码
+email-platform/data/accounts/*.json
+email-unified/email-accounts.json
+
+# 用户登录信息
+email-platform/data/users.json
+
+# 推送密钥（Server酱 SendKey）
+email-platform/data/config.json
+
+# Gmail OAuth 凭证与 Token
+gmail-mcp-connector/credentials.json
+gmail-mcp-connector/token.json
+
+# 日志与运行时文件
+email-platform/data/audit.log
+email-platform/server.log
+email-platform/token.txt
+email-platform/login_result.json
+*.log
+
+# ── 依赖（npm install 即可恢复）─────────────────────────
+node_modules/
+*/node_modules/
+
+# ── 系统与编辑器文件 ────────────────────────────────────
+.DS_Store
+Thumbs.db
+.workbuddy/
+
+# ── 测试脚本（非正式代码）──────────────────────────────
+email-platform/gmail_fetch_test.mjs
+email-platform/gmail_test.mjs

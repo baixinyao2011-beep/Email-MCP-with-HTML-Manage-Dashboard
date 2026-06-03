@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>邮箱管理平台 · 登录</title>
+<style>
+:root {
+  --bg: #f0f2f5;
+  --card: #ffffff;
+  --text: #1a1a2e;
+  --text2: #6b7280;
+  --border: #e5e7eb;
+  --primary: #4f46e5;
+  --primary-h: #4338ca;
+  --err: #ef4444;
+  --success: #10b981;
+  --radius: 12px;
+  --shadow: 0 4px 24px rgba(0,0,0,0.08);
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  background: var(--bg);
+  display: flex; align-items: center; justify-content: center;
+  min-height: 100vh;
+  color: var(--text);
+}
+.login-card {
+  background: var(--card);
+  padding: 48px 40px;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  width: 400px;
+  max-width: 92vw;
+}
+h1 { font-size: 24px; margin-bottom: 4px; }
+.sub { color: var(--text2); font-size: 14px; margin-bottom: 32px; }
+label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: var(--text2); }
+input {
+  width: 100%; padding: 12px 14px; font-size: 15px;
+  border: 1.5px solid var(--border); border-radius: 8px;
+  outline: none; transition: border-color .2s;
+  margin-bottom: 20px;
+}
+input:focus { border-color: var(--primary); }
+.btn {
+  width: 100%; padding: 13px; font-size: 15px; font-weight: 600;
+  background: var(--primary); color: #fff; border: none;
+  border-radius: 8px; cursor: pointer; transition: background .2s;
+}
+.btn:hover { background: var(--primary-h); }
+.btn:disabled { opacity: .6; cursor: not-allowed; }
+.err-msg {
+  background: #fef2f2; border: 1px solid #fecaca;
+  color: var(--err); padding: 10px 14px; border-radius: 8px;
+  font-size: 13px; margin-bottom: 16px; display: none;
+}
+.footer { margin-top: 24px; text-align: center; color: var(--text2); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="login-card">
+  <h1>📧 邮箱管理平台</h1>
+  <p class="sub">团队邮箱账户统一管理 · 局域网版</p>
+
+  <div class="err-msg" id="errMsg"></div>
+
+  <form id="loginForm">
+    <label for="username">用户名</label>
+    <input type="text" id="username" placeholder="输入用户名" required autofocus>
+
+    <label for="password">密码</label>
+    <input type="password" id="password" placeholder="输入密码" required>
+
+    <button type="submit" class="btn" id="submitBtn">登 录</button>
+  </form>
+
+  <div class="footer">
+    🔒 仅限局域网访问 · 数据加密存储<br>
+    默认管理员: shake / admin123
+  </div>
+</div>
+
+<script>
+const form = document.getElementById('loginForm');
+const errEl = document.getElementById('errMsg');
+const btn = document.getElementById('submitBtn');
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const username = document.getElementById('username').value.trim();
+  const password = document.getElementById('password').value;
+
+  if (!username || !password) return;
+
+  btn.disabled = true;
+  btn.textContent = '登录中...';
+  errEl.style.display = 'none';
+
+  try {
+    const r = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password })
+    });
+    const d = await r.json();
+    if (d.ok) {
+      localStorage.setItem('token', d.token);
+      localStorage.setItem('user', JSON.stringify(d.user));
+      window.location.href = '/dashboard.html';
+    } else {
+      errEl.textContent = '❌ ' + (d.error || '登录失败');
+      errEl.style.display = 'block';
+    }
+  } catch(e) {
+    errEl.textContent = '❌ 无法连接服务器，请确认服务器正在运行';
+    errEl.style.display = 'block';
+  }
+  btn.disabled = false;
+  btn.textContent = '登 录';
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+[
+  {
+    "id": "email-example-001",
+    "provider": "gmail",
+    "label": "我的Gmail",
+    "user": "yourname@gmail.com",
+    "password": "加密后的密码（由平台自动加密存储）",
+    "enabled": true,
+    "status": "untested",
+    "lastChecked": null,
+    "error": null,
+    "tags": []
+  },
+  {
+    "id": "email-example-002",
+    "provider": "qq",
+    "label": "QQ邮箱",
+    "user": "123456789@qq.com",
+    "password": "加密后的QQ邮箱授权码",
+    "enabled": true,
+    "status": "untested",
+    "lastChecked": null,
+    "error": null,
+    "tags": []
+  },
+  {
+    "id": "email-example-003",
+    "provider": "zoho",
+    "label": "Zoho邮箱",
+    "user": "yourname@yourdomain.com",
+    "password": "加密后的Zoho邮箱密码",
+    "enabled": true,
+    "status": "untested",
+    "lastChecked": null,
+    "error": null,
+    "tags": []
+  }
+]

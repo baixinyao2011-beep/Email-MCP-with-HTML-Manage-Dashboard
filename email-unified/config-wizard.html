@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Email MCP — 账户管理中心</title>
+<style>
+  :root {
+    --bg: #0b0b12;
+    --sidebar: #111118;
+    --card: #181825;
+    --card-hover: #1e1e30;
+    --border: #27273a;
+    --text: #d4d4e0;
+    --text2: #7a7a90;
+    --text3: #555568;
+    --accent: #6366f1;
+    --accent2: #818cf8;
+    --danger: #ef4444;
+    --danger2: #f87171;
+    --success: #22c55e;
+    --warning: #f59e0b;
+    --gmail: #ea4335;
+    --qq: #12b7f5;
+    --163: #d43833;
+    --outlook: #0078d4;
+    --zoho: #f0483e;
+    --green-bg: rgba(34,197,94,0.1);
+    --red-bg: rgba(239,68,68,0.1);
+    --yellow-bg: rgba(245,158,11,0.1);
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    background: var(--bg); color: var(--text);
+    display: flex; height: 100vh; overflow: hidden;
+  }
+
+  /* ── Sidebar ── */
+  .sidebar {
+    width: 220px; min-width: 220px; background: var(--sidebar);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; padding: 20px 0;
+  }
+  .sidebar .logo {
+    padding: 0 20px 16px; font-size: 16px; font-weight: 700;
+    display: flex; align-items: center; gap: 8px;
+    border-bottom: 1px solid var(--border); margin-bottom: 8px;
+  }
+  .sidebar .logo .icon { font-size: 22px; }
+  .sidebar .nav-item {
+    display: flex; align-items: center; gap: 10px; padding: 10px 20px;
+    cursor: pointer; font-size: 13px; font-weight: 500; color: var(--text2);
+    transition: all 0.15s; border-left: 3px solid transparent;
+  }
+  .sidebar .nav-item:hover { color: var(--text); background: rgba(255,255,255,0.03); }
+  .sidebar .nav-item.active {
+    color: var(--text); background: rgba(99,102,241,0.08);
+    border-left-color: var(--accent);
+  }
+  .sidebar .nav-item .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+  }
+  .sidebar .nav-item .badge {
+    margin-left: auto; background: var(--border); color: var(--text2);
+    padding: 1px 8px; border-radius: 10px; font-size: 11px; font-weight: 600;
+  }
+  .sidebar .nav-item .badge.has { background: rgba(99,102,241,0.2); color: var(--accent2); }
+  .sidebar .footer {
+    margin-top: auto; padding: 16px 20px; font-size: 11px; color: var(--text3);
+    border-top: 1px solid var(--border);
+  }
+
+  /* ── Main ── */
+  .main {
+    flex: 1; display: flex; flex-direction: column; overflow: hidden;
+  }
+  .main-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px 28px; border-bottom: 1px solid var(--border);
+    background: rgba(0,0,0,0.15);
+  }
+  .main-header h2 { font-size: 17px; font-weight: 600; }
+  .main-header .actions { display: flex; gap: 10px; }
+  .btn {
+    padding: 7px 16px; border-radius: 8px; font-size: 13px; font-weight: 600;
+    cursor: pointer; border: none; font-family: inherit; transition: all 0.2s;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { background: var(--accent2); }
+  .btn-outline {
+    background: transparent; color: var(--text2);
+    border: 1px solid var(--border);
+  }
+  .btn-outline:hover { border-color: var(--accent); color: var(--accent2); }
+  .btn-sm { padding: 4px 12px; font-size: 11px; border-radius: 6px; }
+  .btn-danger-text { background: transparent; color: var(--danger2); border:1px solid transparent; }
+  .btn-danger-text:hover { background: var(--red-bg); border-color: rgba(239,68,68,0.25); }
+
+  .main-body {
+    flex: 1; overflow-y: auto; padding: 24px 28px;
+  }
+
+  /* ── Accounts Grid ── */
+  .account-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 14px;
+  }
+  .acct-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 18px 20px;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    position: relative;
+  }
+  .acct-card:hover { border-color: var(--text3); box-shadow: 0 4px 20px rgba(0,0,0,0.2); }
+  .acct-card.disabled { opacity: 0.55; }
+
+  .acct-card .card-top {
+    display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px;
+  }
+  .acct-card .provider-icon {
+    width: 40px; height: 40px; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px; flex-shrink: 0;
+  }
+  .acct-card .card-info { flex:1; min-width:0; }
+  .acct-card .card-label { font-size: 14px; font-weight: 600; }
+  .acct-card .card-email {
+    font-size: 12px; color: var(--text2); margin-top: 2px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  .acct-card .card-status {
+    display: flex; align-items: center; gap: 6px; font-size: 12px; margin-bottom: 12px;
+  }
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+  }
+  .status-dot.ok { background: var(--success); box-shadow: 0 0 6px rgba(34,197,94,0.5); }
+  .status-dot.err { background: var(--danger); box-shadow: 0 0 6px rgba(239,68,68,0.5); }
+  .status-dot.untested { background: var(--text3); }
+  .status-dot.testing { background: var(--warning); animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  .acct-card .card-actions {
+    display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+  }
+
+  /* Toggle */
+  .toggle-wrap { display: flex; align-items: center; gap: 8px; }
+  .toggle {
+    width: 38px; height: 22px; background: var(--border); border-radius: 11px;
+    cursor: pointer; position: relative; transition: background 0.2s;
+  }
+  .toggle.on { background: var(--accent); }
+  .toggle::after {
+    content: ''; position: absolute; top: 3px; left: 3px;
+    width: 16px; height: 16px; border-radius: 50%; background: #fff;
+    transition: transform 0.2s;
+  }
+  .toggle.on::after { transform: translateX(16px); }
+  .toggle-label { font-size: 11px; color: var(--text2); }
+
+  /* Empty */
+  .empty-state {
+    text-align: center; padding: 60px 20px; color: var(--text3);
+  }
+  .empty-state .icon { font-size: 48px; margin-bottom: 12px; }
+  .empty-state h3 { font-size: 16px; margin-bottom: 4px; color: var(--text2); }
+  .empty-state p { font-size: 13px; }
+
+  /* Modal */
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.6);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 100; animation: fadeIn 0.2s;
+  }
+  @keyframes fadeIn { from{opacity:0} to{opacity:1} }
+  .modal {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 28px 32px; width: 440px; max-width: 90vw;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+  }
+  .modal h3 { font-size: 17px; margin-bottom: 20px; }
+  .modal .form-group { margin-bottom: 16px; }
+  .modal label {
+    display: block; font-size: 12px; font-weight: 600;
+    color: var(--text2); margin-bottom: 5px; text-transform: uppercase; letter-spacing: 0.5px;
+  }
+  .modal input, .modal select {
+    width: 100%; padding: 10px 14px; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text); font-size: 14px; font-family: inherit; outline: none;
+  }
+  .modal input:focus, .modal select:focus { border-color: var(--accent); }
+  .modal .hint { font-size: 11px; color: var(--text3); margin-top: 4px; }
+  .modal .btn-row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 24px; }
+  .modal select { cursor: pointer; appearance: none; }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 24px; right: 24px; z-index: 200;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px 20px; font-size: 13px;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.4);
+    animation: slideUp 0.3s ease-out;
+    max-width: 380px;
+  }
+  @keyframes slideUp { from{opacity:0;transform:translateY(12px)} to{opacity:1;transform:translateY(0)} }
+  .toast.ok { border-color: rgba(34,197,94,0.3); }
+  .toast.err { border-color: rgba(239,68,68,0.3); }
+
+  /* Delete confirm */
+  .confirm-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.7);
+    display: flex; align-items: center; justify-content: center; z-index: 150;
+  }
+  .confirm-box {
+    background: var(--card); border: 1px solid rgba(239,68,68,0.3);
+    border-radius: 14px; padding: 24px 28px; width: 380px; max-width: 90vw;
+    text-align: center;
+  }
+  .confirm-box .icon { font-size: 36px; margin-bottom: 10px; }
+  .confirm-box h3 { font-size: 15px; margin-bottom: 8px; }
+  .confirm-box p { font-size: 13px; color: var(--text2); margin-bottom: 20px; }
+</style>
+</head>
+<body>
+
+<!-- Sidebar -->
+<div class="sidebar" id="sidebar">
+  <div class="logo"><span class="icon">📧</span> Email MCP</div>
+  <div class="nav-item active" data-view="all" onclick="switchView('all')">
+    📋 全部账户 <span class="badge" id="badgeAll">0</span>
+  </div>
+  <div class="nav-item" data-view="connected" onclick="switchView('connected')">
+    <span class="dot" style="background:var(--success)"></span> 已连接 <span class="badge" id="badgeOk">0</span>
+  </div>
+  <div class="nav-item" data-view="failed" onclick="switchView('failed')">
+    <span class="dot" style="background:var(--danger)"></span> 连接失败 <span class="badge" id="badgeErr">0</span>
+  </div>
+  <div class="nav-item" data-view="disabled" onclick="switchView('disabled')">
+    <span class="dot" style="background:var(--text3)"></span> 已禁用 <span class="badge" id="badgeOff">0</span>
+  </div>
+  <div style="border-top:1px solid var(--border);margin:8px 0"></div>
+  <div class="nav-item" data-view="gmail" onclick="switchView('gmail')">
+    📬 Gmail <span class="badge" id="badgeGmail">0</span>
+  </div>
+  <div class="nav-item" data-view="qq" onclick="switchView('qq')">
+    🐧 QQ邮箱 <span class="badge" id="badgeQq">0</span>
+  </div>
+  <div class="nav-item" data-view="163" onclick="switchView('163')">
+    📮 网易 <span class="badge" id="badge163">0</span>
+  </div>
+  <div class="nav-item" data-view="outlook" onclick="switchView('outlook')">
+    📘 Outlook <span class="badge" id="badgeOutlook">0</span>
+  </div>
+  <div class="nav-item" data-view="zoho" onclick="switchView('zoho')">
+    🔴 Zoho <span class="badge" id="badgeZoho">0</span>
+  </div>
+  <div class="footer" id="footerStatus">🔒 数据仅存本机<br>localhost:9027</div>
+</div>
+
+<!-- Main -->
+<div class="main">
+  <div class="main-header">
+    <h2 id="viewTitle">全部账户</h2>
+    <div class="actions">
+      <button class="btn btn-outline" onclick="testAll()">🔌 测试全部连接</button>
+      <button class="btn btn-outline" onclick="openAddModal()">＋ 添加账户</button>
+      <button class="btn btn-primary" onclick="saveAll()">💾 保存到文件</button>
+    </div>
+  </div>
+  <div class="main-body" id="mainBody"></div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast" style="display:none"></div>
+
+<!-- Modal (hidden) -->
+<div class="modal-overlay" id="modalOverlay" style="display:none" onclick="closeModal(event)">
+  <div class="modal" onclick="event.stopPropagation()">
+    <h3 id="modalTitle">添加账户</h3>
+    <div class="form-group">
+      <label>账户 ID</label>
+      <input id="modalId" placeholder="例如 gmail-work / qq-personal" autocomplete="off">
+      <div class="hint">MCP 中使用此 ID 选择账户，请用英文和连字符</div>
+    </div>
+    <div class="form-group">
+      <label>显示名称</label>
+      <input id="modalLabel" placeholder="例如 工作Gmail" autocomplete="off">
+    </div>
+    <div class="form-group">
+      <label>邮箱服务商</label>
+      <select id="modalProvider">
+        <option value="gmail">📬 Gmail</option>
+        <option value="qq">🐧 QQ邮箱</option>
+        <option value="163">📮 网易邮箱 (163/126/yeah)</option>
+        <option value="outlook">📘 Outlook / Hotmail</option>
+        <option value="zoho">🔴 Zoho Mail</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>邮箱地址</label>
+      <input id="modalUser" type="email" placeholder="you@example.com" autocomplete="off">
+    </div>
+    <div class="form-group">
+      <label>密码 / 授权码</label>
+      <input id="modalPass" type="password" placeholder="应用专用密码或授权码" autocomplete="off">
+      <div class="hint" id="modalHint"></div>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-outline" onclick="closeModal()">取消</button>
+      <button class="btn btn-primary" id="modalSaveBtn" onclick="saveAccount()">保存</button>
+    </div>
+    <div id="modalErr" style="color:var(--danger);font-size:12px;margin-top:10px;display:none"></div>
+  </div>
+</div>
+
+<!-- Delete confirm -->
+<div class="confirm-overlay" id="confirmOverlay" style="display:none">
+  <div class="confirm-box">
+    <div class="icon">⚠️</div>
+    <h3>确认删除账户？</h3>
+    <p id="confirmText"></p>
+    <div class="btn-row" style="justify-content:center">
+      <button class="btn btn-outline" onclick="document.getElementById('confirmOverlay').style.display='none'">取消</button>
+      <button class="btn btn-danger-text" id="confirmDeleteBtn">删除</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── State ──
+let accounts = [];
+let currentView = 'all';
+let editingId = null;
+
+const PROVIDERS = {
+  gmail: { name:"Gmail", icon:"📬", color:"#ea4335",
+    server:"imap.gmail.com:993 / smtp.gmail.com:587",
+    hint:"需要 <a href='https://myaccount.google.com/apppasswords' target='_blank'>Google 应用专用密码</a>（需先开启两步验证）" },
+  qq: { name:"QQ邮箱", icon:"🐧", color:"#12b7f5",
+    server:"imap.qq.com:993 / smtp.qq.com:587",
+    hint:"去 QQ邮箱 → 设置 → 账户 → 开启 IMAP → 生成<b>授权码</b>" },
+  163: { name:"网易邮箱", icon:"📮", color:"#d43833",
+    server:"imap.163.com:993 / smtp.163.com:465",
+    hint:"去 163邮箱 → 设置 → POP3/SMTP/IMAP → 发短信获取<b>授权码</b>" },
+  outlook: { name:"Outlook", icon:"📘", color:"#0078d4",
+    server:"outlook.office365.com:993 / smtp-mail.outlook.com:587",
+    hint:"去 Outlook → 安全 → 高级安全 → 创建<b>应用密码</b>" },
+  zoho: { name:"Zoho", icon:"🔴", color:"#f0483e",
+    server:"imap.zoho.com:993 / smtp.zoho.com:587",
+    hint:"去 Zoho Mail → 设置 → 邮件账户 → IMAP → 生成<b>应用专用密码</b>" }
+};
+
+// ── Init ──
+async function init() {
+  const online = await checkServer();
+  if (!online) {
+    document.getElementById('mainBody').innerHTML = `<div class="empty-state">
+      <div class="icon">🔌</div>
+      <h3>配置服务器未运行</h3>
+      <p style="max-width:480px;margin:0 auto">
+        请在终端中执行以下命令启动服务器：<br>
+        <code style="background:var(--border);padding:4px 10px;border-radius:4px;font-size:12px;display:inline-block;margin-top:6px">
+          cd email-unified && node config-server.js
+        </code>
+      </p>
+      <p style="margin-top:16px;color:var(--text2);font-size:12px">启动后刷新此页面即可</p>
+    </div>`;
+    return;
+  }
+  try {
+    const r = await fetch('/load');
+    const d = await r.json();
+    accounts = (d.accounts && Array.isArray(d.accounts)) ? d.accounts : [];
+    if (accounts.length === 0 && d.accounts && !Array.isArray(d.accounts)) {
+      // 兼容旧格式：object → array
+      accounts = Object.entries(d.accounts).map(([k,v]) => ({
+        id: k, provider: detectProv(v.user, v.type), label: k, user: v.user,
+        password: v.password, enabled: true, status: 'untested', lastChecked: null, error: null
+      }));
+    }
+  } catch(e) { accounts = []; }
+  updateBadges();
+  renderList();
+}
+
+function detectProv(email, type) {
+  if (type && PROVIDERS[type]) return type;
+  const domain = (email||'').split('@')[1]?.toLowerCase();
+  if (!domain) return 'gmail';
+  for (const [k, p] of Object.entries(PROVIDERS)) {
+    if (domain.includes(k)) return k;
+  }
+  return 'gmail';
+}
+
+// ── Navigation ──
+function switchView(view) {
+  currentView = view;
+  document.querySelectorAll('.sidebar .nav-item').forEach(el => el.classList.remove('active'));
+  const target = document.querySelector(`.sidebar .nav-item[data-view="${view}"]`);
+  if (target) target.classList.add('active');
+
+  const titles = { all:'全部账户', connected:'已连接的账户', failed:'连接失败的账户', disabled:'已禁用的账户',
+    gmail:'Gmail 账户', qq:'QQ邮箱 账户', '163':'网易邮箱 账户', outlook:'Outlook 账户', zoho:'Zoho 账户' };
+  document.getElementById('viewTitle').textContent = titles[view] || view;
+  renderList();
+}
+
+function getFiltered() {
+  switch(currentView) {
+    case 'connected': return accounts.filter(a => a.status === 'connected');
+    case 'failed': return accounts.filter(a => a.status === 'failed');
+    case 'disabled': return accounts.filter(a => !a.enabled);
+    case 'gmail': case 'qq': case '163': case 'outlook': case 'zoho':
+      return accounts.filter(a => a.provider === currentView);
+    default: return accounts;
+  }
+}
+
+// 兼容旧代码的 accounts getter (用于 sidebar badge)
+function getAccountsByProvider(prov) {
+  return accounts.filter(a => a.provider === prov && a.enabled);
+}
+
+// ── Render ──
+function renderList() {
+  const list = getFiltered();
+  const body = document.getElementById('mainBody');
+
+  if (list.length === 0) {
+    body.innerHTML = `<div class="empty-state">
+      <div class="icon">📭</div>
+      <h3>暂无账户</h3>
+      <p>点击「＋ 添加账户」开始配置邮箱</p>
+    </div>`;
+    return;
+  }
+
+  body.innerHTML = `<div class="account-grid">${list.map(a => renderCard(a)).join('')}</div>`;
+  updateBadges();
+}
+
+function renderCard(a) {
+  const p = PROVIDERS[a.provider] || PROVIDERS.gmail;
+  const disabled = a.enabled ? '' : 'disabled';
+  let statusClass = 'untested', statusText = '未测试';
+  if (a.status === 'connected') { statusClass = 'ok'; statusText = '已连接'; }
+  else if (a.status === 'failed') { statusClass = 'err'; statusText = `连接失败: ${a.error||'未知'}`; }
+  else if (a.status === 'testing') { statusClass = 'testing'; statusText = '测试中...'; }
+
+  const isPlaceholder = a.user.includes('你的账号');
+
+  return `<div class="acct-card ${disabled}" data-id="${a.id}">
+    <div class="card-top">
+      <div class="provider-icon" style="background:${p.color}20">${p.icon}</div>
+      <div class="card-info">
+        <div class="card-label">${esc(a.label)}</div>
+        <div class="card-email">${esc(a.user)}</div>
+      </div>
+    </div>
+    <div class="card-status">
+      <span class="status-dot ${statusClass}"></span>
+      <span style="color:${statusClass==='ok'?'var(--success)':statusClass==='err'?'var(--danger)':'var(--text2)'}">${statusText}</span>
+      ${a.lastChecked ? `<span style="color:var(--text3);font-size:10px;margin-left:auto">${fmtTime(a.lastChecked)}</span>` : ''}
+    </div>
+    <div class="card-actions">
+      <button class="btn btn-sm btn-outline" onclick="testAccount('${a.id}')" ${a.status==='testing'?'disabled':''}>
+        ${a.status==='testing' ? '⏳' : '🔌'} 测试
+      </button>
+      <button class="btn btn-sm btn-outline" onclick="openEditModal('${a.id}')">✏️ 编辑</button>
+      <div class="toggle-wrap" style="margin-left:auto">
+        <span class="toggle-label">MCP</span>
+        <div class="toggle ${a.enabled?'on':''}" onclick="toggleAccount('${a.id}')"></div>
+      </div>
+      <button class="btn btn-sm btn-danger-text" onclick="confirmDelete('${a.id}')">🗑</button>
+    </div>
+  </div>`;
+}
+
+function esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function fmtTime(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});
+  return d.toLocaleDateString('zh-CN',{month:'short',day:'numeric'}) + ' ' + d.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});
+}
+
+// ── Badges ──
+function updateBadges() {
+  const counts = {};
+  for (const p of Object.keys(PROVIDERS)) counts[p] = accounts.filter(a => a.provider===p).length;
+  document.getElementById('badgeAll').textContent = accounts.length;
+  document.getElementById('badgeOk').textContent = accounts.filter(a=>a.status==='connected').length;
+  document.getElementById('badgeErr').textContent = accounts.filter(a=>a.status==='failed').length;
+  document.getElementById('badgeOff').textContent = accounts.filter(a=>!a.enabled).length;
+  document.getElementById('badgeGmail').textContent = counts.gmail || 0;
+  document.getElementById('badgeQq').textContent = counts.qq || 0;
+  document.getElementById('badge163').textContent = counts['163'] || 0;
+  document.getElementById('badgeOutlook').textContent = counts.outlook || 0;
+  document.getElementById('badgeZoho').textContent = counts.zoho || 0;
+
+  ['badgeGmail','badgeQq','badge163','badgeOutlook','badgeZoho'].forEach(id => {
+    const el = document.getElementById(id);
+    if (parseInt(el.textContent) > 0) el.classList.add('has'); else el.classList.remove('has');
+  });
+}
+
+// ── Modal ──
+function openAddModal() {
+  editingId = null;
+  document.getElementById('modalTitle').textContent = '添加账户';
+  document.getElementById('modalId').value = '';
+  document.getElementById('modalId').disabled = false;
+  document.getElementById('modalLabel').value = '';
+  document.getElementById('modalProvider').value = 'gmail';
+  document.getElementById('modalUser').value = '';
+  document.getElementById('modalPass').value = '';
+  updateModalHint();
+  document.getElementById('modalErr').style.display = 'none';
+  document.getElementById('modalSaveBtn').textContent = '添加';
+  document.getElementById('modalOverlay').style.display = 'flex';
+}
+
+function openEditModal(id) {
+  const a = accounts.find(x => x.id === id);
+  if (!a) return;
+  editingId = id;
+  document.getElementById('modalTitle').textContent = '编辑账户';
+  document.getElementById('modalId').value = a.id;
+  document.getElementById('modalId').disabled = true;
+  document.getElementById('modalLabel').value = a.label || '';
+  document.getElementById('modalProvider').value = a.provider || 'gmail';
+  document.getElementById('modalUser').value = a.user || '';
+  document.getElementById('modalPass').value = a.password || '';
+  updateModalHint();
+  document.getElementById('modalErr').style.display = 'none';
+  document.getElementById('modalSaveBtn').textContent = '保存';
+  document.getElementById('modalOverlay').style.display = 'flex';
+}
+
+function closeModal(e) {
+  if (e && e.target !== document.getElementById('modalOverlay')) return;
+  document.getElementById('modalOverlay').style.display = 'none';
+  editingId = null;
+}
+
+function updateModalHint() {
+  const p = document.getElementById('modalProvider').value;
+  const info = PROVIDERS[p] || PROVIDERS.gmail;
+  document.getElementById('modalHint').innerHTML =
+    `📡 ${info.server}<br>${info.hint}`;
+}
+document.getElementById('modalProvider').addEventListener('change', updateModalHint);
+
+function saveAccount() {
+  const id = document.getElementById('modalId').value.trim();
+  const label = document.getElementById('modalLabel').value.trim();
+  const provider = document.getElementById('modalProvider').value;
+  const user = document.getElementById('modalUser').value.trim();
+  const password = document.getElementById('modalPass').value.trim();
+  const errEl = document.getElementById('modalErr');
+
+  if (!id) { errEl.textContent='请输入账户 ID'; errEl.style.display='block'; return; }
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) { errEl.textContent='ID 只能包含小写字母、数字和连字符'; errEl.style.display='block'; return; }
+  if (!label) { errEl.textContent='请输入显示名称'; errEl.style.display='block'; return; }
+  if (!user) { errEl.textContent='请输入邮箱地址'; errEl.style.display='block'; return; }
+  if (!password) { errEl.textContent='请输入密码或授权码'; errEl.style.display='block'; return; }
+
+  // Check duplicate ID
+  const dup = accounts.find(a => a.id === id && a.id !== editingId);
+  if (dup) { errEl.textContent='该 ID 已被使用，请换一个'; errEl.style.display='block'; return; }
+
+  const data = {
+    id, provider, label, user, password,
+    enabled: true, status: 'untested', lastChecked: null, error: null
+  };
+
+  if (editingId) {
+    const idx = accounts.findIndex(a => a.id === editingId);
+    if (idx >= 0) {
+      // Preserve enabled status unless explicitly changed
+      data.enabled = accounts[idx].enabled;
+      data.status = 'untested'; // Reset test result on edit
+      data.lastChecked = null;
+      data.error = null;
+      accounts[idx] = data;
+    }
+  } else {
+    accounts.push(data);
+  }
+
+  document.getElementById('modalOverlay').style.display = 'none';
+  editingId = null;
+  updateBadges();
+  renderList();
+  toast('✅ 账户已保存（尚未写入文件）');
+}
+
+// ── Account Actions ──
+function toggleAccount(id) {
+  const a = accounts.find(x => x.id === id);
+  if (!a) return;
+  a.enabled = !a.enabled;
+  renderList();
+  toast(a.enabled ? `✅ MCP 已启用: ${a.label}` : `⏸ MCP 已禁用: ${a.label}`);
+}
+
+function confirmDelete(id) {
+  const a = accounts.find(x => x.id === id);
+  if (!a) return;
+  document.getElementById('confirmText').textContent = `确定要删除「${a.label}」(${a.user}) 吗？此操作不可撤销。`;
+  document.getElementById('confirmOverlay').style.display = 'flex';
+  document.getElementById('confirmDeleteBtn').onclick = () => {
+    accounts = accounts.filter(x => x.id !== id);
+    document.getElementById('confirmOverlay').style.display = 'none';
+    updateBadges();
+    renderList();
+    toast(`🗑 已删除: ${a.label}`);
+  };
+}
+
+// ── Test Connection ──
+async function testAccount(id) {
+  const a = accounts.find(x => x.id === id);
+  if (!a) return;
+
+  if (!serverOnline) {
+    const online = await checkServer();
+    if (!online) {
+      toast('❌ 配置服务器未运行，无法测试连接', 'err');
+      return;
+    }
+  }
+
+  a.status = 'testing';
+  a.error = null;
+  renderList();
+
+  try {
+    const r = await fetch('/test', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ id, provider:a.provider, user:a.user, password:a.password }),
+      signal: AbortSignal.timeout(25000)
+    });
+    const d = await r.json();
+    a.status = d.ok ? 'connected' : 'failed';
+    a.error = d.error || null;
+    a.lastChecked = new Date().toISOString();
+
+    if (d.ok) {
+      toast(`✅ ${a.label} 连接成功`);
+    } else {
+      // 根据错误类型给出针对性建议
+      let extra = '';
+      const err = (d.error || '').toLowerCase();
+      if (err.includes('authentication') || err.includes('invalid credentials') || err.includes('密码') || err.includes('认证')) {
+        extra = a.provider === 'gmail' ? ' → 请确认已开两步验证且用的是「应用专用密码」而非普通密码' :
+                a.provider === 'qq' ? ' → 请确认用的是 QQ邮箱「授权码」而非 QQ 密码（设置→账户→生成授权码）' :
+                a.provider === '163' ? ' → 请确认用的是「授权码」而非邮箱密码（设置→POP3/SMTP/IMAP→生成）' : '';
+      } else if (err.includes('timedout') || err.includes('超时')) {
+        extra = ' → 请检查是否开了代理，部分代理会阻断 IMAP 流量';
+      } else if (err.includes('无法解析') || err.includes('not found')) {
+        extra = ' → 服务器地址无法解析，请检查 DNS 或网络连接';
+      }
+      toast(`❌ ${a.label}: ${d.error}${extra}`, 'err');
+    }
+  } catch(e) {
+    a.status = 'failed';
+    a.error = e.message;
+    a.lastChecked = new Date().toISOString();
+    const msg = e.name === 'TimeoutError' ? '测试超时（IMAP 连接超时 25 秒）' :
+                e.message.includes('Failed to fetch') ? '无法连接配置服务器' : e.message;
+    toast(`❌ ${a.label} 测试异常: ${msg}`, 'err');
+  }
+  updateBadges();
+  renderList();
+}
+
+async function testAll() {
+  const enabled = accounts.filter(a => a.enabled && !a.user.includes('你的账号'));
+  if (enabled.length === 0) { toast('没有可测试的账户（请先填写真实邮箱）', 'err'); return; }
+  toast(`⏳ 正在测试 ${enabled.length} 个账户...`);
+  for (const a of enabled) {
+    await testAccount(a.id);
+  }
+  toast(`✅ 测试完成`);
+}
+
+// ── Server Health & Save ──
+let serverOnline = false;
+
+async function checkServer() {
+  try {
+    const r = await fetch('/load');
+    serverOnline = r.ok;
+    return r.ok;
+  } catch(e) {
+    serverOnline = false;
+    return false;
+  }
+}
+
+async function saveAll(retryCount = 0) {
+  if (!serverOnline) {
+    toast('⏳ 正在检测服务器...');
+    const online = await checkServer();
+    if (!online) {
+      toast('❌ 配置服务器未运行！请在终端执行 node config-server.js 后重试', 'err');
+      return;
+    }
+  }
+
+  try {
+    const clean = accounts.map(a => ({
+      id:a.id, provider:a.provider, label:a.label, user:a.user,
+      password:a.password, enabled:a.enabled, status:a.status,
+      lastChecked:a.lastChecked, error:a.error
+    }));
+    const r = await fetch('/save', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ accounts: clean }),
+      signal: AbortSignal.timeout(10000)
+    });
+    const d = await r.json();
+    if (d.ok) {
+      toast('✅ 配置文件已保存！');
+      serverOnline = true;
+    } else {
+      toast('❌ 保存失败: ' + (d.error||'未知'), 'err');
+    }
+  } catch(e) {
+    serverOnline = false;
+    if (retryCount < 1) {
+      toast('⚠️ 第1次保存失败，重试中...');
+      await new Promise(r => setTimeout(r, 1000));
+      return saveAll(retryCount + 1);
+    }
+    const msg = e.name === 'TimeoutError' ? '请求超时，服务器可能已卡死' :
+                e.message.includes('Failed to fetch') ? '无法连接配置服务器 (localhost:9027)，请确认服务器已启动' : e.message;
+    toast('❌ ' + msg, 'err');
+  }
+}
+
+// ── Toast ──
+function toast(msg, type) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'toast ' + (type||'ok');
+  el.style.display = 'block';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.style.display = 'none'; }, type === 'err' ? 6000 : 3000);
+}
+
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "gmail-mcp-connector",
+  "version": "1.0.0",
+  "description": "Gmail MCP connector for WorkBuddy — read and search emails",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "auth": "node auth.js"
+  },
+  "dependencies": {
+    "@google-cloud/local-auth": "^3.0.0",
+    "@modelcontextprotocol/sdk": "^1.0.4",
+    "google-auth-library": "^9.15.0",
+    "googleapis": "^144.0.0"
+  }
+}

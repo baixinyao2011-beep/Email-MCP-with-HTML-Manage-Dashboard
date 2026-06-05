@@ -14,9 +14,12 @@ const SCOPES = [
 
 const TOKEN_DIR = path.join(os.homedir(), ".workbuddy", "gmail");
 const TOKEN_PATH = path.join(TOKEN_DIR, "token.json");
-const CREDENTIALS_PATH =
-  process.env.GOOGLE_CREDENTIALS_PATH ||
-  path.join(__dirname, "credentials.json");
+const CREDENTIALS_CANDIDATES = [
+  process.env.GOOGLE_CREDENTIALS_PATH,
+  path.join(os.homedir(), ".email-mcp", "gmail", "credentials.json"),
+  path.join(__dirname, "credentials.json"),
+].filter(Boolean);
+const CREDENTIALS_PATH = CREDENTIALS_CANDIDATES.find((candidate) => fs.existsSync(candidate));
 
 const PORT = 43217;
 const REDIRECT_URI = `http://localhost:${PORT}`;
@@ -24,9 +27,10 @@ const REDIRECT_URI = `http://localhost:${PORT}`;
 console.log("🔐 Gmail 通用连接器 — OAuth 授权\n");
 
 // ---- 1. Check credentials --------------------------------------------------
-if (!fs.existsSync(CREDENTIALS_PATH)) {
+if (!CREDENTIALS_PATH) {
   console.log("❌ 未找到 credentials.json");
-  console.log(`   查找路径: ${CREDENTIALS_PATH}`);
+  console.log("   查找路径:");
+  CREDENTIALS_CANDIDATES.forEach((candidate) => console.log(`   - ${candidate}`));
   console.log("\n获取步骤:");
   console.log("1. https://console.cloud.google.com/apis/credentials");
   console.log("2. 创建项目 → 启用 Gmail API");
@@ -67,8 +71,9 @@ const server = http.createServer(async (req, res) => {
       const { tokens } = await oauth2Client.getToken(code);
       oauth2Client.setCredentials(tokens);
 
-      if (!fs.existsSync(TOKEN_DIR)) fs.mkdirSync(TOKEN_DIR, { recursive: true });
-      fs.writeFileSync(TOKEN_PATH, JSON.stringify(tokens, null, 2));
+if (!fs.existsSync(TOKEN_DIR)) fs.mkdirSync(TOKEN_DIR, { recursive: true });
+      fs.writeFileSync(TOKEN_PATH, JSON.stringify(tokens, null, 2), { encoding: "utf-8", mode: 0o600 });
+      try { fs.chmodSync(TOKEN_PATH, 0o600); } catch (_) {}
 
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(`<!DOCTYPE html>

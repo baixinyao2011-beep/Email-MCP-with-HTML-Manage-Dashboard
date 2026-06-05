@@ -312,9 +312,8 @@ let editingTags = []; // 编辑中的标签列表
 
 // ── 初始化 ──
 async function init() {
-  const token = localStorage.getItem('token');
   const userStr = localStorage.getItem('user');
-  if (!token || !userStr) return window.location.href = '/login.html';
+  if (!userStr) return window.location.href = '/login.html';
 
   currentUser = JSON.parse(userStr);
   document.getElementById('userDisplay').textContent = currentUser.displayName || currentUser.username;
@@ -346,10 +345,12 @@ async function init() {
 // ── API 请求 ──
 async function api(method, url, body) {
   const r = await fetch(url, {
-    method, headers: {
-      'Content-Type': 'application/json',
-      'Authorization': 'Bearer ' + localStorage.getItem('token')
-    }, body: body ? JSON.stringify(body) : undefined
+    method,
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: body ? JSON.stringify(body) : undefined
   });
   if (r.status === 401) { logout(); throw new Error('未登录'); }
   return r.json();
@@ -673,9 +674,9 @@ async function syncMemory() {
   try {
     const r = await fetch('/api/sync-memory', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + localStorage.getItem('token')
+        'Content-Type': 'application/json'
       }
     });
     const d = await r.json();
@@ -710,7 +711,7 @@ function detectProv(email) {
 function updateProviderHelp() {
   const p = document.getElementById('acctProvider').value;
   const tips = {
-    gmail: '⚠️ Gmail 需使用<b>应用专用密码</b>：先去 Google 账户开启两步验证 → myaccount.google.com/apppasswords 生成 16 位密码',
+    gmail: '⚠️ Gmail 默认走 IMAP：先开启两步验证，再到 myaccount.google.com/apppasswords 生成 16 位应用专用密码。这里不要填写 Google 登录密码',
     qq: '⚠️ QQ邮箱 需使用<b>授权码</b>：QQ邮箱网页版 → 设置 → 账户 → 开启 IMAP 服务 → 发送短信获取授权码（非 QQ 密码）',
     '163': '⚠️ 163 需使用<b>授权码</b>：163邮箱网页版 → 设置 → POP3/SMTP/IMAP → 开启 → 短信获取',
     outlook: '⚠️ Outlook 可能需要<b>应用密码</b>：Microsoft 账户 → 安全 → 高级安全选项 → 创建',
@@ -729,7 +730,6 @@ function toast(msg, type) {
   el._t = setTimeout(() => el.style.display = 'none', type === 'err' ? 6000 : 3000);
 }
 function logout() {
-  localStorage.removeItem('token');
   localStorage.removeItem('user');
   window.location.href = '/login.html';
 }

@@ -78,7 +78,7 @@ input:focus { border-color: var(--primary); }
 
   <div class="footer">
     🔒 仅限局域网访问 · 数据加密存储<br>
-    默认管理员: shake / admin123
+    初始密码会在首次启动服务器时显示在终端
   </div>
 </div>
 
@@ -106,7 +106,6 @@ form.addEventListener('submit', async (e) => {
     });
     const d = await r.json();
     if (d.ok) {
-      localStorage.setItem('token', d.token);
       localStorage.setItem('user', JSON.stringify(d.user));
       window.location.href = '/dashboard.html';
     } else {

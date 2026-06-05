@@ -11,20 +11,23 @@ import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = 9028;
+const HOST = process.env.EMAIL_PLATFORM_HOST || "127.0.0.1";
 const DATA_DIR = path.join(__dirname, "data");
 const USERS_PATH = path.join(DATA_DIR, "users.json");
 const ACCOUNTS_DIR = path.join(DATA_DIR, "accounts");
 const AUDIT_PATH = path.join(DATA_DIR, "audit.log");
 const WORKBUDDY_MEMORY = path.join(os.homedir(), ".workbuddy", "MEMORY.md");
+const KEY_PATH = path.join(DATA_DIR, ".platform-key");
+const JWT_SECRET_PATH = path.join(DATA_DIR, ".jwt-secret");
+const LEGACY_ENCRYPTION_KEY = crypto.createHash("sha256").update("email-platform-lan-key-2026").digest();
+const LEGACY_JWT_SECRET = crypto.createHash("sha256").update("email-platform-jwt-secret-2026").digest("hex");
 
-// AES 加密密钥（从环境变量或默认值）
-const ENCRYPTION_KEY = process.env.EMAIL_PLATFORM_KEY ||
-  crypto.createHash("sha256").update("email-platform-lan-key-2026").digest();
+// AES 加密密钥（环境变量优先；否则首次启动生成本机随机密钥）
+const ENCRYPTION_KEY = loadOrCreateSecret(KEY_PATH, process.env.EMAIL_PLATFORM_KEY, 32);
 const IV_LENGTH = 16;
 
-// JWT 密钥
-const JWT_SECRET = process.env.JWT_SECRET ||
-  crypto.createHash("sha256").update("email-platform-jwt-secret-2026").digest("hex");
+// JWT 密钥（环境变量优先；否则首次启动生成本机随机密钥）
+const JWT_SECRET = loadOrCreateSecret(JWT_SECRET_PATH, process.env.JWT_SECRET, 32).toString("hex");
 const JWT_EXPIRY = 24 * 60 * 60 * 1000; // 24 小时
 
 // ── 确保数据目录存在 ──────────────────────────────────
@@ -32,24 +35,72 @@ const JWT_EXPIRY = 24 * 60 * 60 * 1000; // 24 小时
   if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true });
 });
 
+function loadOrCreateSecret(filePath, envValue, length) {
+  if (envValue) {
+    return envValue.length === length
+      ? Buffer.from(envValue)
+      : crypto.createHash("sha256").update(envValue).digest();
+  }
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  try {
+    const existing = Buffer.from(fs.readFileSync(filePath, "utf-8").trim(), "base64");
+    if (existing.length === length) return existing;
+  } catch {}
+  const secret = crypto.randomBytes(length);
+  fs.writeFileSync(filePath, secret.toString("base64"), { encoding: "utf-8", mode: 0o600 });
+  try { fs.chmodSync(filePath, 0o600); } catch {}
+  return secret;
+}
+
 // ── 初始化默认管理员 ──────────────────────────────────
 if (!fs.existsSync(USERS_PATH)) {
+  const initialPassword = process.env.EMAIL_PLATFORM_INITIAL_PASSWORD || crypto.randomBytes(12).toString("base64url");
   const defaultAdmin = {
     id: "admin-001",
     username: "shake",
-    password: hashPassword("admin123"),
+    password: hashPassword(initialPassword),
     role: "admin",
     displayName: "Shake",
     createdAt: new Date().toISOString(),
     enabled: true
   };
   fs.writeFileSync(USERS_PATH, JSON.stringify([defaultAdmin], null, 2), "utf-8");
-  console.log("👤 默认管理员已创建: shake / admin123");
+  console.log(`👤 初始管理员已创建: shake / ${initialPassword}`);
+  console.log("   请首次登录后立即修改密码。也可以通过 EMAIL_PLATFORM_INITIAL_PASSWORD 指定初始密码。");
 }
 
 // ── 工具函数 ──────────────────────────────────────────
-function hashPassword(pw) {
-  return crypto.createHash("sha256").update(pw + JWT_SECRET).digest("hex");
+function hashPassword(pw, salt = crypto.randomBytes(16).toString("base64")) {
+  const hash = crypto.scryptSync(String(pw), salt, 64).toString("base64");
+  return `scrypt$${salt}$${hash}`;
+}
+
+function verifyPassword(password, stored) {
+  const text = String(stored || "");
+  const [scheme, salt, hash] = text.split("$");
+  if (scheme === "scrypt" && salt && hash) {
+    const candidate = crypto.scryptSync(String(password), salt, 64);
+    const expected = Buffer.from(hash, "base64");
+    return candidate.length === expected.length && crypto.timingSafeEqual(candidate, expected);
+  }
+
+  const legacyCurrent = crypto.createHash("sha256").update(password + JWT_SECRET).digest("hex");
+  const legacyOriginal = crypto.createHash("sha256").update(password + LEGACY_JWT_SECRET).digest("hex");
+  return text === legacyCurrent || text === legacyOriginal;
+}
+
+function rotateLegacyDefaultAdminIfNeeded() {
+  if (!fs.existsSync(USERS_PATH)) return;
+  const users = loadUsers();
+  const admin = users.find((user) => user.id === "admin-001" && user.username === "shake");
+  if (!admin || !verifyPassword("admin123", admin.password)) return;
+
+  const replacement = crypto.randomBytes(12).toString("base64url");
+  admin.password = hashPassword(replacement);
+  saveUsers(users);
+  console.log(`🔐 已自动轮换旧默认管理员密码: shake / ${replacement}`);
+  console.log("   检测到旧默认密码 admin123，已替换为上面的随机密码。");
 }
 
 function encrypt(text) {
@@ -62,19 +113,22 @@ function encrypt(text) {
 }
 
 function decrypt(encryptedText) {
-  try {
-    const parts = encryptedText.split(":");
-    const iv = Buffer.from(parts[0], "hex");
-    const authTag = Buffer.from(parts[1], "hex");
-    const encrypted = parts[2];
-    const decipher = crypto.createDecipheriv("aes-256-gcm", ENCRYPTION_KEY, iv);
-    decipher.setAuthTag(authTag);
-    let decrypted = decipher.update(encrypted, "hex", "utf8");
-    decrypted += decipher.final("utf8");
-    return decrypted;
-  } catch (e) {
-    return null;
+  for (const key of [ENCRYPTION_KEY, LEGACY_ENCRYPTION_KEY]) {
+    try {
+      const parts = encryptedText.split(":");
+      const iv = Buffer.from(parts[0], "hex");
+      const authTag = Buffer.from(parts[1], "hex");
+      const encrypted = parts[2];
+      const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+      decipher.setAuthTag(authTag);
+      let decrypted = decipher.update(encrypted, "hex", "utf8");
+      decrypted += decipher.final("utf8");
+      return decrypted;
+    } catch (e) {
+      // Try next key.
+    }
   }
+  return null;
 }
 
 function loadUsers() {
@@ -85,6 +139,8 @@ function loadUsers() {
 function saveUsers(users) {
   fs.writeFileSync(USERS_PATH, JSON.stringify(users, null, 2), "utf-8");
 }
+
+rotateLegacyDefaultAdminIfNeeded();
 
 function loadAccounts(username) {
   const file = path.join(ACCOUNTS_DIR, username + ".json");
@@ -110,6 +166,14 @@ function getDecryptedAccounts(username) {
     // 返回时脱敏：只显示前 3 位 + ***
     passwordMasked: a.password ? maskPassword(a) : null
   }));
+}
+
+function publicAccount(account) {
+  const { password, ...safe } = account;
+  return {
+    ...safe,
+    hasPassword: Boolean(password || account.passwordMasked)
+  };
 }
 
 function maskPassword(account) {
@@ -638,7 +702,7 @@ async function handleAPI(req, res, url, method) {
     }
     const users = loadUsers();
     const user = users.find(u => u.username === body.username && u.enabled);
-    if (!user || hashPassword(body.password) !== user.password) {
+    if (!user || !verifyPassword(body.password, user.password)) {
       res.writeHead(401, { "Content-Type": "application/json" });
       return res.end(JSON.stringify({ ok: false, error: "用户名或密码错误" }));
     }
@@ -646,14 +710,13 @@ async function handleAPI(req, res, url, method) {
     audit("LOGIN", user.username, "登录成功");
 
     // Set-Cookie
-    const cookie = `token=${token}; Path=/; HttpOnly; Max-Age=${JWT_EXPIRY/1000}; SameSite=Lax`;
+    const cookie = `token=${token}; Path=/; HttpOnly; Max-Age=${JWT_EXPIRY/1000}; SameSite=Strict`;
     res.writeHead(200, {
       "Content-Type": "application/json",
       "Set-Cookie": cookie
     });
     return res.end(JSON.stringify({
       ok: true,
-      token,
       user: { id: user.id, username: user.username, role: user.role, displayName: user.displayName }
     }));
   }
@@ -684,13 +747,13 @@ async function handleAPI(req, res, url, method) {
       for (const u of users) {
         if (!u.enabled) continue;
         const accts = getDecryptedAccounts(u.username);
-        allAccounts.push(...accts.map(a => ({ ...a, owner: u.username, ownerName: u.displayName })));
+        allAccounts.push(...accts.map(a => publicAccount({ ...a, owner: u.username, ownerName: u.displayName })));
       }
       res.writeHead(200, { "Content-Type": "application/json" });
       return res.end(JSON.stringify({ ok: true, accounts: allAccounts, isAdmin: true }));
     } else {
       // 普通用户只能看自己的
-      const accts = getDecryptedAccounts(session.username);
+      const accts = getDecryptedAccounts(session.username).map(publicAccount);
       res.writeHead(200, { "Content-Type": "application/json" });
       return res.end(JSON.stringify({ ok: true, accounts: accts, isAdmin: false }));
     }
@@ -777,6 +840,7 @@ async function handleAPI(req, res, url, method) {
     }
     const accountId = url.split("/api/accounts/")[1];
     const body = await parseBody(req);
+    if (!body.password) delete body.password;
 
     if (session.role === "admin") {
       const users = loadUsers();
@@ -1314,15 +1378,19 @@ const server = http.createServer(async (req, res) => {
   res.end("404 - 页面不存在");
 });
 
-server.listen(PORT, "0.0.0.0", () => {
+server.listen(PORT, HOST, () => {
   console.log("═══════════════════════════════════════");
-  console.log("  📧 邮箱管理平台已启动（局域网版）");
+  console.log(HOST === "0.0.0.0" ? "  📧 邮箱管理平台已启动（局域网版）" : "  📧 邮箱管理平台已启动（本机模式）");
   console.log("═══════════════════════════════════════");
   console.log(`  本机:   http://localhost:${PORT}`);
-  localIPs.forEach(ip => console.log(`  内网:   http://${ip}:${PORT}`));
-  if (localIPs.length === 0) console.log(`  内网:   http://192.168.x.x:${PORT}`);
+  if (HOST === "0.0.0.0") {
+    localIPs.forEach(ip => console.log(`  内网:   http://${ip}:${PORT}`));
+    if (localIPs.length === 0) console.log(`  内网:   http://192.168.x.x:${PORT}`);
+  } else {
+    console.log("  如需局域网访问，请显式设置 EMAIL_PLATFORM_HOST=0.0.0.0");
+  }
   console.log("");
-  console.log("  默认管理员: shake / admin123");
-  console.log("  请首次登录后立即修改密码！");
+  console.log("  初始管理员: shake");
+  console.log("  首次启动生成的初始密码会显示在上方终端日志中。");
   console.log("═══════════════════════════════════════");
 });

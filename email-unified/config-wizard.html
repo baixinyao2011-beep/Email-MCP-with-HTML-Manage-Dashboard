@@ -267,6 +267,7 @@
   <div class="main-header">
     <h2 id="viewTitle">全部账户</h2>
     <div class="actions">
+      <button class="btn btn-outline" onclick="startGmailOAuth()">高级：Gmail OAuth</button>
       <button class="btn btn-outline" onclick="testAll()">🔌 测试全部连接</button>
       <button class="btn btn-outline" onclick="openAddModal()">＋ 添加账户</button>
       <button class="btn btn-primary" onclick="saveAll()">💾 保存到文件</button>
@@ -337,10 +338,17 @@ let accounts = [];
 let currentView = 'all';
 let editingId = null;
 
+function authHeaders(extra = {}) {
+  return {
+    'X-Email-Config-Token': window.EMAIL_CONFIG_TOKEN || '',
+    ...extra
+  };
+}
+
 const PROVIDERS = {
   gmail: { name:"Gmail", icon:"📬", color:"#ea4335",
     server:"imap.gmail.com:993 / smtp.gmail.com:587",
-    hint:"需要 <a href='https://myaccount.google.com/apppasswords' target='_blank'>Google 应用专用密码</a>（需先开启两步验证）" },
+    hint:"Gmail 默认使用 IMAP：先开启两步验证，再到 <a href='https://myaccount.google.com/apppasswords' target='_blank'>Google 应用专用密码</a> 生成 16 位密码。这里不要填写 Google 登录密码。" },
   qq: { name:"QQ邮箱", icon:"🐧", color:"#12b7f5",
     server:"imap.qq.com:993 / smtp.qq.com:587",
     hint:"去 QQ邮箱 → 设置 → 账户 → 开启 IMAP → 生成<b>授权码</b>" },
@@ -373,7 +381,7 @@ async function init() {
     return;
   }
   try {
-    const r = await fetch('/load');
+    const r = await fetch('/load', { headers: authHeaders() });
     const d = await r.json();
     accounts = (d.accounts && Array.isArray(d.accounts)) ? d.accounts : [];
     if (accounts.length === 0 && d.accounts && !Array.isArray(d.accounts)) {
@@ -386,6 +394,7 @@ async function init() {
   } catch(e) { accounts = []; }
   updateBadges();
   renderList();
+  refreshGmailOAuthStatus();
 }
 
 function detectProv(email, type) {
@@ -537,7 +546,8 @@ function openEditModal(id) {
   document.getElementById('modalLabel').value = a.label || '';
   document.getElementById('modalProvider').value = a.provider || 'gmail';
   document.getElementById('modalUser').value = a.user || '';
-  document.getElementById('modalPass').value = a.password || '';
+  document.getElementById('modalPass').value = '';
+  document.getElementById('modalPass').placeholder = a.hasPassword ? '留空则继续使用已保存的授权码' : '应用专用密码或授权码';
   updateModalHint();
   document.getElementById('modalErr').style.display = 'none';
   document.getElementById('modalSaveBtn').textContent = '保存';
@@ -570,16 +580,21 @@ function saveAccount() {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) { errEl.textContent='ID 只能包含小写字母、数字和连字符'; errEl.style.display='block'; return; }
   if (!label) { errEl.textContent='请输入显示名称'; errEl.style.display='block'; return; }
   if (!user) { errEl.textContent='请输入邮箱地址'; errEl.style.display='block'; return; }
-  if (!password) { errEl.textContent='请输入密码或授权码'; errEl.style.display='block'; return; }
+  if (!password && !editingId) {
+    errEl.textContent = provider === 'gmail' ? '请输入 Gmail 应用专用密码' : '请输入密码或授权码';
+    errEl.style.display='block';
+    return;
+  }
 
   // Check duplicate ID
   const dup = accounts.find(a => a.id === id && a.id !== editingId);
   if (dup) { errEl.textContent='该 ID 已被使用，请换一个'; errEl.style.display='block'; return; }
 
   const data = {
-    id, provider, label, user, password,
+    id, provider, label, user,
     enabled: true, status: 'untested', lastChecked: null, error: null
   };
+  if (password) data.password = password;
 
   if (editingId) {
     const idx = accounts.findIndex(a => a.id === editingId);
@@ -645,7 +660,7 @@ async function testAccount(id) {
   try {
     const r = await fetch('/test', {
       method: 'POST',
-      headers: {'Content-Type':'application/json'},
+      headers: authHeaders({'Content-Type':'application/json'}),
       body: JSON.stringify({ id, provider:a.provider, user:a.user, password:a.password }),
       signal: AbortSignal.timeout(25000)
     });
@@ -661,11 +676,12 @@ async function testAccount(id) {
       let extra = '';
       const err = (d.error || '').toLowerCase();
       if (err.includes('authentication') || err.includes('invalid credentials') || err.includes('密码') || err.includes('认证')) {
-        extra = a.provider === 'gmail' ? ' → 请确认已开两步验证且用的是「应用专用密码」而非普通密码' :
+        extra = a.provider === 'gmail' ? ' → 请确认已开启两步验证，并填写 16 位「应用专用密码」，不是 Google 登录密码' :
                 a.provider === 'qq' ? ' → 请确认用的是 QQ邮箱「授权码」而非 QQ 密码（设置→账户→生成授权码）' :
                 a.provider === '163' ? ' → 请确认用的是「授权码」而非邮箱密码（设置→POP3/SMTP/IMAP→生成）' : '';
       } else if (err.includes('timedout') || err.includes('超时')) {
-        extra = ' → 请检查是否开了代理，部分代理会阻断 IMAP 流量';
+        extra = a.provider === 'gmail' ? ' → 请检查网络/代理是否阻断 IMAP 993 端口；Gmail 需要 IMAP + 应用专用密码' :
+                ' → 请检查是否开了代理，部分代理会阻断 IMAP 流量';
       } else if (err.includes('无法解析') || err.includes('not found')) {
         extra = ' → 服务器地址无法解析，请检查 DNS 或网络连接';
       }
@@ -675,7 +691,7 @@ async function testAccount(id) {
     a.status = 'failed';
     a.error = e.message;
     a.lastChecked = new Date().toISOString();
-    const msg = e.name === 'TimeoutError' ? '测试超时（IMAP 连接超时 25 秒）' :
+    const msg = e.name === 'TimeoutError' ? '测试超时（IMAP 连接超时 25 秒）。请检查网络/代理是否阻断 IMAP 993 端口' :
                 e.message.includes('Failed to fetch') ? '无法连接配置服务器' : e.message;
     toast(`❌ ${a.label} 测试异常: ${msg}`, 'err');
   }
@@ -693,12 +709,65 @@ async function testAll() {
   toast(`✅ 测试完成`);
 }
 
+// ── Gmail OAuth ──
+async function refreshGmailOAuthStatus() {
+  try {
+    const r = await fetch('/gmail/oauth/status', { headers: authHeaders() });
+    const d = await r.json();
+    const footer = document.getElementById('footerStatus');
+    if (!footer || !d.ok) return;
+    const profile = d.profile?.emailAddress ? `<br>高级 OAuth: ${esc(d.profile.emailAddress)}` :
+      d.tokenConfigured ? '<br>高级 OAuth: 已授权' :
+      d.credentialsConfigured ? '<br>高级 OAuth: 可授权' :
+      '<br>高级 OAuth: 未配置';
+    footer.innerHTML = `🔒 数据仅存本机<br>localhost:9027${profile}`;
+  } catch {
+    // Keep the footer quiet if the status endpoint is unavailable.
+  }
+}
+
+async function startGmailOAuth() {
+  if (!serverOnline) {
+    const online = await checkServer();
+    if (!online) {
+      toast('❌ 配置服务器未运行，无法启动 Gmail OAuth', 'err');
+      return;
+    }
+  }
+
+  const popup = window.open('about:blank', '_blank');
+  if (!popup) {
+    toast('浏览器阻止了弹窗，请允许弹窗后重试', 'err');
+    return;
+  }
+  popup.document.write('<p style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;padding:24px">正在打开 Google 授权页。此入口仅作为高级选项，日常多账号建议使用 IMAP + 应用专用密码。</p>');
+
+  try {
+    const r = await fetch('/gmail/oauth/start', {
+      method: 'POST',
+      headers: authHeaders({'Content-Type':'application/json'})
+    });
+    const d = await r.json();
+    if (!d.ok) {
+      popup.close();
+      toast('❌ ' + (d.error || '无法启动 Gmail OAuth'), 'err');
+      return;
+    }
+    popup.location.href = d.authUrl;
+    toast('已打开 Google 授权页，授权完成后回到这里刷新状态');
+    window.setTimeout(refreshGmailOAuthStatus, 5000);
+  } catch(e) {
+    popup.close();
+    toast('❌ ' + (e.message || '无法启动 Gmail OAuth'), 'err');
+  }
+}
+
 // ── Server Health & Save ──
 let serverOnline = false;
 
 async function checkServer() {
   try {
-    const r = await fetch('/load');
+    const r = await fetch('/load', { headers: authHeaders() });
     serverOnline = r.ok;
     return r.ok;
   } catch(e) {
@@ -718,14 +787,18 @@ async function saveAll(retryCount = 0) {
   }
 
   try {
-    const clean = accounts.map(a => ({
-      id:a.id, provider:a.provider, label:a.label, user:a.user,
-      password:a.password, enabled:a.enabled, status:a.status,
-      lastChecked:a.lastChecked, error:a.error
-    }));
+    const clean = accounts.map(a => {
+      const item = {
+        id:a.id, provider:a.provider, label:a.label, user:a.user,
+        enabled:a.enabled, status:a.status,
+        lastChecked:a.lastChecked, error:a.error
+      };
+      if (a.password) item.password = a.password;
+      return item;
+    });
     const r = await fetch('/save', {
       method: 'POST',
-      headers: {'Content-Type':'application/json'},
+      headers: authHeaders({'Content-Type':'application/json'}),
       body: JSON.stringify({ accounts: clean }),
       signal: AbortSignal.timeout(10000)
     });

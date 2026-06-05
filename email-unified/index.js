@@ -22,6 +22,7 @@ import { fileURLToPath } from "url";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const IMAP_TIMEOUT_MS = Number(process.env.EMAIL_IMAP_TIMEOUT_MS || 30000);
 
 // ── 邮箱服务器配置表 ────────────────────────────────────────────
 const EMAIL_CONFIGS = {
@@ -154,6 +155,34 @@ function createIMAP(acct) {
     port: acct.serverCfg.imap.port,
     tls: acct.serverCfg.imap.secure,
     tlsOptions: { rejectUnauthorized: false },
+    connTimeout: IMAP_TIMEOUT_MS,
+    authTimeout: IMAP_TIMEOUT_MS,
+  });
+}
+
+function runIMAP(acct, label, executor) {
+  return new Promise((resolve, reject) => {
+    const imap = createIMAP(acct);
+    let settled = false;
+
+    const finish = (err, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { imap.removeAllListeners("error"); } catch (_) {}
+      if (err) reject(err);
+      else resolve(value);
+    };
+
+    const timer = setTimeout(() => {
+      try { imap.end(); } catch (_) {}
+      try { imap.destroy(); } catch (_) {}
+      finish(new Error(`${label}超时（${Math.round(IMAP_TIMEOUT_MS / 1000)} 秒）。请检查网络/代理是否阻断 IMAP 993 端口；Gmail 账号请确认已使用应用专用密码。`));
+    }, IMAP_TIMEOUT_MS);
+
+    imap.once("ready", () => executor(imap, finish));
+    imap.once("error", (err) => finish(err));
+    imap.connect();
   });
 }
 
@@ -333,84 +362,78 @@ class UnifiedEmailServer {
     const acct = getAccountConfig(args.account);
     if (!acct) return this.accountError(args.account);
 
-    return new Promise((resolve, reject) => {
-      const imap = createIMAP(acct);
-      const { limit = 20, days = 3 } = args;
+    const { limit = 20, days = 3 } = args;
 
-      imap.once("ready", () => {
-        imap.openBox("INBOX", true, (err, box) => {
-          if (err) { imap.end(); return reject(err); }
-          imap.search(["ALL"], (err, results) => {
-            if (err) { imap.end(); return reject(err); }
-            if (!results || results.length === 0) {
-              imap.end();
-              return resolve({
-                content: [{ type: "text", text: "收件箱为空。" }],
+    return runIMAP(acct, "获取收件箱", (imap, finish) => {
+      imap.openBox("INBOX", true, (err, box) => {
+        if (err) { imap.end(); return finish(err); }
+        imap.search(["ALL"], (err, results) => {
+          if (err) { imap.end(); return finish(err); }
+          if (!results || results.length === 0) {
+            imap.end();
+            return finish(null, {
+              content: [{ type: "text", text: "收件箱为空。" }],
+            });
+          }
+
+          const uids = results.slice(-Math.min(limit * 3, results.length));
+          const fetch = imap.fetch(uids, {
+            bodies: "HEADER.FIELDS (FROM TO SUBJECT DATE)",
+            struct: true,
+          });
+
+          const emails = [];
+          fetch.on("message", (msg) => {
+            let headers = {};
+            msg.on("body", (stream) => {
+              let buf = "";
+              stream.on("data", (c) => (buf += c.toString("utf8")));
+              stream.once("end", () => (headers = Imap.parseHeader(buf)));
+            });
+            msg.once("attributes", (attrs) => {
+              emails.push({
+                uid: attrs.uid,
+                date: headers.date ? headers.date[0] : "",
+                from: headers.from ? headers.from[0] : "",
+                to: headers.to ? headers.to[0] : "",
+                subject: headers.subject ? headers.subject[0] : "(无主题)",
+              });
+            });
+          });
+
+          fetch.once("error", (err) => { imap.end(); finish(err); });
+          fetch.once("end", () => {
+            imap.end();
+            const since = new Date();
+            since.setDate(since.getDate() - days);
+            const recent = emails
+              .filter((e) => new Date(e.date) >= since)
+              .sort((a, b) => new Date(b.date) - new Date(a.date))
+              .slice(0, limit);
+
+            if (recent.length === 0) {
+              return finish(null, {
+                content: [{ type: "text", text: `最近 ${days} 天内没有邮件。` }],
               });
             }
 
-            const uids = results.slice(-Math.min(limit * 3, results.length));
-            const fetch = imap.fetch(uids, {
-              bodies: "HEADER.FIELDS (FROM TO SUBJECT DATE)",
-              struct: true,
-            });
-
-            const emails = [];
-            fetch.on("message", (msg) => {
-              let headers = {};
-              msg.on("body", (stream) => {
-                let buf = "";
-                stream.on("data", (c) => (buf += c.toString("utf8")));
-                stream.once("end", () => (headers = Imap.parseHeader(buf)));
-              });
-              msg.once("attributes", (attrs) => {
-                emails.push({
-                  uid: attrs.uid,
-                  date: headers.date ? headers.date[0] : "",
-                  from: headers.from ? headers.from[0] : "",
-                  to: headers.to ? headers.to[0] : "",
-                  subject: headers.subject ? headers.subject[0] : "(无主题)",
-                });
-              });
-            });
-
-            fetch.once("error", (err) => { imap.end(); reject(err); });
-            fetch.once("end", () => {
-              imap.end();
-              const since = new Date();
-              since.setDate(since.getDate() - days);
-              const recent = emails
-                .filter((e) => new Date(e.date) >= since)
-                .sort((a, b) => new Date(b.date) - new Date(a.date))
-                .slice(0, limit);
-
-              if (recent.length === 0) {
-                return resolve({
-                  content: [{ type: "text", text: `最近 ${days} 天内没有邮件。` }],
-                });
-              }
-
-              const list = recent
-                .map(
-                  (e) =>
-                    `📧 UID: ${e.uid}\n📅 ${e.date}\n👤 ${e.from}\n📝 ${e.subject}\n──`
-                )
-                .join("\n");
-              resolve({
-                content: [
-                  {
-                    type: "text",
-                    text: `📬 [${args.account}] ${acct.user} — 最近 ${days} 天邮件 (${recent.length} 封):\n\n${list}`,
-                  },
-                ],
-              });
+            const list = recent
+              .map(
+                (e) =>
+                  `📧 UID: ${e.uid}\n📅 ${e.date}\n👤 ${e.from}\n📝 ${e.subject}\n──`
+              )
+              .join("\n");
+            finish(null, {
+              content: [
+                {
+                  type: "text",
+                  text: `📬 [${args.account}] ${acct.user} — 最近 ${days} 天邮件 (${recent.length} 封):\n\n${list}`,
+                },
+              ],
             });
           });
         });
       });
-
-      imap.once("error", (err) => reject(err));
-      imap.connect();
     });
   }
 
@@ -418,53 +441,46 @@ class UnifiedEmailServer {
     const acct = getAccountConfig(args.account);
     if (!acct) return this.accountError(args.account);
 
-    return new Promise((resolve, reject) => {
-      const imap = createIMAP(acct);
+    return runIMAP(acct, "读取邮件", (imap, finish) => {
+      imap.openBox("INBOX", true, (err) => {
+        if (err) { imap.end(); return finish(err); }
 
-      imap.once("ready", () => {
-        imap.openBox("INBOX", true, (err) => {
-          if (err) { imap.end(); return reject(err); }
+        const fetch = imap.fetch([args.uid], { bodies: "", struct: true });
+        fetch.on("message", (msg) => {
+          msg.on("body", (stream) => {
+            simpleParser(stream, (err, parsed) => {
+              imap.end();
+              if (err) return finish(err);
 
-          const fetch = imap.fetch([args.uid], { bodies: "", struct: true });
-          fetch.on("message", (msg) => {
-            msg.on("body", (stream) => {
-              simpleParser(stream, (err, parsed) => {
-                imap.end();
-                if (err) return reject(err);
+              let content = `📧 [${args.account}] 邮件详情 (UID: ${args.uid})\n`;
+              content += `──────────────────────────\n`;
+              content += `📅 日期: ${parsed.date || "未知"}\n`;
+              content += `👤 发件人: ${parsed.from?.text || "未知"}\n`;
+              content += `👥 收件人: ${parsed.to?.text || "未知"}\n`;
+              if (parsed.cc) content += `📋 抄送: ${parsed.cc.text}\n`;
+              content += `📝 主题: ${parsed.subject || "(无主题)"}\n`;
+              content += `──────────────────────────\n`;
 
-                let content = `📧 [${args.account}] 邮件详情 (UID: ${args.uid})\n`;
-                content += `──────────────────────────\n`;
-                content += `📅 日期: ${parsed.date || "未知"}\n`;
-                content += `👤 发件人: ${parsed.from?.text || "未知"}\n`;
-                content += `👥 收件人: ${parsed.to?.text || "未知"}\n`;
-                if (parsed.cc) content += `📋 抄送: ${parsed.cc.text}\n`;
-                content += `📝 主题: ${parsed.subject || "(无主题)"}\n`;
-                content += `──────────────────────────\n`;
-
-                if (parsed.text) {
-                  content += `📄 正文:\n${parsed.text.substring(0, 5000)}\n`;
-                  if (parsed.text.length > 5000)
-                    content += `\n... (内容已截断，共 ${parsed.text.length} 字符)\n`;
-                }
-                if (parsed.html && parsed.html !== parsed.text) {
-                  content += `\n🌐 (邮件含 HTML 版本，已优先展示纯文本)\n`;
-                }
-                if (parsed.attachments?.length > 0) {
-                  content += `\n📎 附件 (${parsed.attachments.length} 个):\n`;
-                  parsed.attachments.forEach((a, i) => {
-                    content += `  ${i + 1}. ${a.filename || "未命名"} (${a.size || "?"} bytes)\n`;
-                  });
-                }
-                resolve({ content: [{ type: "text", text: content }] });
-              });
+              if (parsed.text) {
+                content += `📄 正文:\n${parsed.text.substring(0, 5000)}\n`;
+                if (parsed.text.length > 5000)
+                  content += `\n... (内容已截断，共 ${parsed.text.length} 字符)\n`;
+              }
+              if (parsed.html && parsed.html !== parsed.text) {
+                content += `\n🌐 (邮件含 HTML 版本，已优先展示纯文本)\n`;
+              }
+              if (parsed.attachments?.length > 0) {
+                content += `\n📎 附件 (${parsed.attachments.length} 个):\n`;
+                parsed.attachments.forEach((a, i) => {
+                  content += `  ${i + 1}. ${a.filename || "未命名"} (${a.size || "?"} bytes)\n`;
+                });
+              }
+              finish(null, { content: [{ type: "text", text: content }] });
             });
           });
-          fetch.once("error", (err) => { imap.end(); reject(err); });
         });
+        fetch.once("error", (err) => { imap.end(); finish(err); });
       });
-
-      imap.once("error", (err) => reject(err));
-      imap.connect();
     });
   }
 
@@ -474,79 +490,72 @@ class UnifiedEmailServer {
 
     const { query = "", limit = 20 } = args;
 
-    return new Promise((resolve, reject) => {
-      const imap = createIMAP(acct);
+    return runIMAP(acct, "搜索邮件", (imap, finish) => {
+      imap.openBox("INBOX", true, (err) => {
+        if (err) { imap.end(); return finish(err); }
 
-      imap.once("ready", () => {
-        imap.openBox("INBOX", true, (err) => {
-          if (err) { imap.end(); return reject(err); }
-
-          // Build IMAP search criteria from query
-          const criteria = this.buildSearchCriteria(query);
-          imap.search(criteria, (err, results) => {
-            if (err) { imap.end(); return reject(err); }
-            if (!results || results.length === 0) {
-              imap.end();
-              return resolve({
-                content: [
-                  { type: "text", text: `🔍 搜索 "${query}" 未找到匹配邮件。` },
-                ],
-              });
-            }
-
-            const uids = results.slice(-Math.min(limit * 2, results.length));
-            const fetch = imap.fetch(uids, {
-              bodies: "HEADER.FIELDS (FROM TO SUBJECT DATE)",
-              struct: true,
+        // Build IMAP search criteria from query
+        const criteria = this.buildSearchCriteria(query);
+        imap.search(criteria, (err, results) => {
+          if (err) { imap.end(); return finish(err); }
+          if (!results || results.length === 0) {
+            imap.end();
+            return finish(null, {
+              content: [
+                { type: "text", text: `🔍 搜索 "${query}" 未找到匹配邮件。` },
+              ],
             });
+          }
 
-            const emails = [];
-            fetch.on("message", (msg) => {
-              let headers = {};
-              msg.on("body", (stream) => {
-                let buf = "";
-                stream.on("data", (c) => (buf += c.toString("utf8")));
-                stream.once("end", () => (headers = Imap.parseHeader(buf)));
-              });
-              msg.once("attributes", (attrs) => {
-                emails.push({
-                  uid: attrs.uid,
-                  date: headers.date ? headers.date[0] : "",
-                  from: headers.from ? headers.from[0] : "",
-                  subject: headers.subject ? headers.subject[0] : "(无主题)",
-                });
+          const uids = results.slice(-Math.min(limit * 2, results.length));
+          const fetch = imap.fetch(uids, {
+            bodies: "HEADER.FIELDS (FROM TO SUBJECT DATE)",
+            struct: true,
+          });
+
+          const emails = [];
+          fetch.on("message", (msg) => {
+            let headers = {};
+            msg.on("body", (stream) => {
+              let buf = "";
+              stream.on("data", (c) => (buf += c.toString("utf8")));
+              stream.once("end", () => (headers = Imap.parseHeader(buf)));
+            });
+            msg.once("attributes", (attrs) => {
+              emails.push({
+                uid: attrs.uid,
+                date: headers.date ? headers.date[0] : "",
+                from: headers.from ? headers.from[0] : "",
+                subject: headers.subject ? headers.subject[0] : "(无主题)",
               });
             });
+          });
 
-            fetch.once("error", (err) => { imap.end(); reject(err); });
-            fetch.once("end", () => {
-              imap.end();
-              emails.sort(
-                (a, b) => new Date(b.date) - new Date(a.date)
-              );
-              const limited = emails.slice(0, limit);
+          fetch.once("error", (err) => { imap.end(); finish(err); });
+          fetch.once("end", () => {
+            imap.end();
+            emails.sort(
+              (a, b) => new Date(b.date) - new Date(a.date)
+            );
+            const limited = emails.slice(0, limit);
 
-              const list = limited
-                .map(
-                  (e) =>
-                    `📧 UID: ${e.uid}\n📅 ${e.date}\n👤 ${e.from}\n📝 ${e.subject}\n──`
-                )
-                .join("\n");
-              resolve({
-                content: [
-                  {
-                    type: "text",
-                    text: `🔍 [${args.account}] 搜索 "${query}" — ${limited.length} 封:\n\n${list}`,
-                  },
-                ],
-              });
+            const list = limited
+              .map(
+                (e) =>
+                  `📧 UID: ${e.uid}\n📅 ${e.date}\n👤 ${e.from}\n📝 ${e.subject}\n──`
+              )
+              .join("\n");
+            finish(null, {
+              content: [
+                {
+                  type: "text",
+                  text: `🔍 [${args.account}] 搜索 "${query}" — ${limited.length} 封:\n\n${list}`,
+                },
+              ],
             });
           });
         });
       });
-
-      imap.once("error", (err) => reject(err));
-      imap.connect();
     });
   }
 
@@ -606,11 +615,9 @@ class UnifiedEmailServer {
 
     // Test IMAP
     try {
-      await new Promise((resolve, reject) => {
-        const imap = createIMAP(acct);
-        imap.once("ready", () => { imap.end(); resolve(); });
-        imap.once("error", reject);
-        imap.connect();
+      await runIMAP(acct, "测试 IMAP 连接", (imap, finish) => {
+        imap.end();
+        finish(null);
       });
       results.push("✅ IMAP (接收) 连接成功");
     } catch (e) {

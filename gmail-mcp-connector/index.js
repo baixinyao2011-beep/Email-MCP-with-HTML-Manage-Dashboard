@@ -6,6 +6,39 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { getGmailClient } from "./auth.js";
 
+const GMAIL_API_TIMEOUT_MS = Number(process.env.GMAIL_API_TIMEOUT_MS || 25000);
+const GMAIL_METADATA_CONCURRENCY = Number(process.env.GMAIL_METADATA_CONCURRENCY || 5);
+
+function withGmailTimeout(promise, label) {
+  let timeout;
+  const timeoutPromise = new Promise((_, reject) => {
+    timeout = setTimeout(() => {
+      reject(new Error(`${label}超时（${Math.round(GMAIL_API_TIMEOUT_MS / 1000)} 秒）。请检查网络/代理，或稍后重试。`));
+    }, GMAIL_API_TIMEOUT_MS);
+  });
+
+  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timeout));
+}
+
+async function mapWithConcurrency(items, concurrency, mapper) {
+  const results = new Array(items.length);
+  let nextIndex = 0;
+
+  async function worker() {
+    while (nextIndex < items.length) {
+      const current = nextIndex++;
+      results[current] = await mapper(items[current], current);
+    }
+  }
+
+  const workers = Array.from(
+    { length: Math.min(concurrency, items.length) },
+    () => worker()
+  );
+  await Promise.all(workers);
+  return results;
+}
+
 // ---------------------------------------------------------------------------
 // MCP Server setup
 // ---------------------------------------------------------------------------
@@ -124,12 +157,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const labelIds = args?.labelIds || ["INBOX"];
 
       try {
-        const res = await gmail.users.messages.list({
+        const res = await withGmailTimeout(gmail.users.messages.list({
           userId: "me",
           maxResults,
           q: qParts.join(" "),
           labelIds,
-        });
+        }), "列出 Gmail 收件箱");
 
         const messages = res.data.messages || [];
         if (messages.length === 0) {
@@ -139,21 +172,23 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         }
 
         // Fetch metadata (subject, from, date) for each message
-        const details = await Promise.all(
-          messages.map(async (m) => {
-            const msg = await gmail.users.messages.get({
+        const details = await mapWithConcurrency(
+          messages,
+          GMAIL_METADATA_CONCURRENCY,
+          async (m) => {
+            const msg = await withGmailTimeout(gmail.users.messages.get({
               userId: "me",
               id: m.id,
               format: "metadata",
               metadataHeaders: ["From", "Subject", "Date"],
-            });
+            }), "读取 Gmail 邮件摘要");
             const headers = {};
             (msg.data.payload?.headers || []).forEach((h) => {
               headers[h.name] = h.value;
             });
             const labels = msg.data.labelIds || [];
             return { id: m.id, threadId: msg.data.threadId, headers, labels };
-          })
+          }
         );
 
         const labelStr = args?.labelIds
@@ -198,11 +233,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const maxResults = Math.min(args?.maxResults || 10, 50);
 
       try {
-        const res = await gmail.users.messages.list({
+        const res = await withGmailTimeout(gmail.users.messages.list({
           userId: "me",
           maxResults,
           q: query,
-        });
+        }), "搜索 Gmail 邮件");
 
         const messages = res.data.messages || [];
         if (messages.length === 0) {
@@ -216,21 +251,23 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           };
         }
 
-        const details = await Promise.all(
-          messages.map(async (m) => {
-            const msg = await gmail.users.messages.get({
+        const details = await mapWithConcurrency(
+          messages,
+          GMAIL_METADATA_CONCURRENCY,
+          async (m) => {
+            const msg = await withGmailTimeout(gmail.users.messages.get({
               userId: "me",
               id: m.id,
               format: "metadata",
               metadataHeaders: ["From", "Subject", "Date"],
-            });
+            }), "读取 Gmail 搜索结果摘要");
             const headers = {};
             (msg.data.payload?.headers || []).forEach((h) => {
               headers[h.name] = h.value;
             });
             const labels = msg.data.labelIds || [];
             return { id: m.id, threadId: msg.data.threadId, headers, labels };
-          })
+          }
         );
 
         const lines = [
@@ -271,11 +308,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       try {
-        const msg = await gmail.users.messages.get({
+        const msg = await withGmailTimeout(gmail.users.messages.get({
           userId: "me",
           id: messageId,
           format: "full",
-        });
+        }), "读取 Gmail 邮件全文");
 
         const payload = msg.data.payload;
         const headers = {};
@@ -363,7 +400,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     // ---- PROFILE ----------------------------------------------------------
     case "gmail_profile": {
       try {
-        const profile = await gmail.users.getProfile({ userId: "me" });
+        const profile = await withGmailTimeout(
+          gmail.users.getProfile({ userId: "me" }),
+          "获取 Gmail 账户信息"
+        );
         const p = profile.data;
         return {
           content: [
@@ -389,7 +429,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     // ---- LABELS -----------------------------------------------------------
     case "gmail_labels": {
       try {
-        const res = await gmail.users.labels.list({ userId: "me" });
+        const res = await withGmailTimeout(
+          gmail.users.labels.list({ userId: "me" }),
+          "获取 Gmail 标签"
+        );
         const labels = res.data.labels || [];
         const sysLabels = labels.filter((l) => l.type === "system");
         const userLabels = labels.filter((l) => l.type === "user");

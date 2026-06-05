@@ -12,15 +12,22 @@ const __dirname = path.dirname(__filename);
 // ---------------------------------------------------------------------------
 const TOKEN_DIR = path.join(os.homedir(), ".workbuddy", "gmail");
 const TOKEN_PATH = path.join(TOKEN_DIR, "token.json");
-const CREDENTIALS_PATH =
-  process.env.GOOGLE_CREDENTIALS_PATH ||
-  path.join(__dirname, "credentials.json");
+const CREDENTIALS_CANDIDATES = [
+  process.env.GOOGLE_CREDENTIALS_PATH,
+  path.join(os.homedir(), ".email-mcp", "gmail", "credentials.json"),
+  path.join(__dirname, "credentials.json"),
+].filter(Boolean);
+
+function findCredentialsPath() {
+  return CREDENTIALS_CANDIDATES.find((candidate) => fs.existsSync(candidate));
+}
 
 /**
  * Get an authorized Gmail client from a saved per-user token.
  */
 export async function getGmailClient() {
-  if (!fs.existsSync(CREDENTIALS_PATH)) {
+  const credentialsPath = findCredentialsPath();
+  if (!credentialsPath) {
     throw new Error(
       `未找到 Google OAuth 凭据文件。\n` +
       `请按以下步骤获取:\n` +
@@ -28,7 +35,8 @@ export async function getGmailClient() {
       `2. 创建 OAuth 2.0 客户端 ID（桌面应用类型）\n` +
       `3. 下载 JSON，保存为 credentials.json\n` +
       `4. 放到以下任一位置:\n` +
-      `   - ${__dirname}\n` +
+      `   - ${path.join(os.homedir(), ".email-mcp", "gmail", "credentials.json")}\n` +
+      `   - ${path.join(__dirname, "credentials.json")}\n` +
       `   - 或设置环境变量 GOOGLE_CREDENTIALS_PATH 指向该文件\n` +
       `5. 运行: node setup-auth.js 完成授权`
     );
@@ -41,7 +49,7 @@ export async function getGmailClient() {
     );
   }
 
-  const credentials = JSON.parse(fs.readFileSync(CREDENTIALS_PATH, "utf-8"));
+  const credentials = JSON.parse(fs.readFileSync(credentialsPath, "utf-8"));
   const { client_id, client_secret } = credentials.installed || credentials.web;
   const token = JSON.parse(fs.readFileSync(TOKEN_PATH, "utf-8"));
 

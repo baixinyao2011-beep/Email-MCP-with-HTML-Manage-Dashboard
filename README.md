@@ -22,9 +22,9 @@
 - 支持多账号 IMAP 收信、SMTP 发信
 - 可直接接入 WorkBuddy / Claude Desktop 等 MCP 客户端
 
-### 🔑 gmail-mcp-connector — Gmail OAuth MCP 连接器
-- 通过 Google OAuth2 授权访问 Gmail（无需应用密码）
-- 支持读取邮件、搜索、获取详情等 MCP 工具
+### 🔑 gmail-mcp-connector — Gmail OAuth 高级连接器
+- 保留 Google OAuth2 授权访问 Gmail 的高级通道
+- 多账号 Gmail 接入默认推荐使用 IMAP + 应用专用密码
 
 ---
 
@@ -32,7 +32,7 @@
 
 ### 前置要求
 - Node.js >= 18
-- 局域网环境（email-platform 仅 HTTP，勿暴露公网）
+- 默认本机环境。若确需局域网访问，显式设置 `EMAIL_PLATFORM_HOST=0.0.0.0`；email-platform 仅 HTTP，勿暴露公网。
 
 ### 1. 启动邮箱管理平台
 
@@ -44,7 +44,7 @@ node server.js
 
 浏览器打开 `http://localhost:9028/login.html`
 
-默认账号：`shake` / `admin123`（首次启动自动创建）
+首次启动会创建管理员 `shake`，初始密码显示在启动终端中。也可以通过 `EMAIL_PLATFORM_INITIAL_PASSWORD` 指定初始密码。
 
 ### 2. 配置邮箱账号
 
@@ -52,11 +52,34 @@ node server.js
 
 | 邮箱类型 | IMAP 服务器 | 密码说明 |
 |---------|------------|---------|
-| Gmail | imap.gmail.com | 需开启两步验证 + 应用专用密码 |
+| Gmail | imap.gmail.com | 默认使用 IMAP + 两步验证 + 16 位应用专用密码；不要填写 Google 登录密码 |
 | QQ邮箱 | imap.qq.com | 需在QQ邮箱设置中开启IMAP + 获取授权码 |
 | Zoho Mail | imappro.zoho.com | 使用邮箱登录密码即可 |
 | 163邮箱 | imap.163.com | 需开启IMAP + 获取授权码 |
 | Outlook | imap-mail.outlook.com | 使用账号密码 |
+
+### Gmail 多账号推荐方式
+
+多个 Gmail 账号接入时，推荐逐个账号生成 Google 应用专用密码，然后通过 `email-unified` 的 IMAP 配置添加。这样不受 Google OAuth 未验证应用的 100 用户限制，也不需要每个 Google 账号拥有 Cloud/OAuth 权限。
+
+每个 Gmail 账号需要：
+
+1. 开启两步验证
+2. 访问 `https://myaccount.google.com/apppasswords`
+3. 生成 16 位应用专用密码
+4. 在本插件中选择 Gmail，并填写邮箱地址 + 应用专用密码
+
+### Gmail OAuth 高级选项
+
+配置中心保留「高级：Gmail OAuth」按钮，会打开 Google 网页授权并把 token 保存到本机。
+
+这和 Apple Mail 的体验类似，但有一个关键区别：Apple Mail 使用 Apple 已注册并通过 Google 配置的 OAuth 客户端；本插件必须使用自己的 Google OAuth Client ID。因此需要先把 `credentials.json` 放到以下任一位置：
+
+- `~/.email-mcp/gmail/credentials.json`
+- `gmail-mcp-connector/credentials.json`
+- 或设置 `GOOGLE_CREDENTIALS_PATH`
+
+如果 Google 账号或 Workspace 管理员不允许第三方 OAuth/API，或需要接入很多 Gmail 账号，继续使用 Gmail IMAP + 应用专用密码。
 
 ### 3. 配置微信推送（可选）
 
@@ -102,7 +125,7 @@ npm install
 }
 ```
 
-### 5. 接入 Gmail OAuth MCP（gmail-mcp-connector）
+### 5. 可选：接入 Gmail OAuth MCP（gmail-mcp-connector）
 
 ```bash
 cd gmail-mcp-connector
